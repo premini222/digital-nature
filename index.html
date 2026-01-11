@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Nature</title>
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            touch-action: none;
+            /* Prevent mobile scroll */
+        }
+
+        #canvas-main {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- UI Overlay --- */
+        #ui-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 260px;
+            padding: 16px;
+            background: rgba(10, 10, 20, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            color: #eee;
+            z-index: 100;
+            transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+            overflow: hidden;
+        }
+
+        #ui-panel.minimized {
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            border-radius: 50%;
+            cursor: pointer;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        #ui-panel.minimized:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        #ui-panel.minimized .ui-content {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .toggle-icon {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 18px;
+            height: 18px;
+            fill: #fff;
+            pointer-events: none;
+        }
+
+        #ui-panel.minimized .toggle-icon {
+            display: block;
+        }
+
+        .ui-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        h1 {
+            font-size: 14px;
+            font-weight: 400;
+            margin: 0;
+            letter-spacing: 2px;
+            opacity: 0.9;
+            text-transform: uppercase;
+        }
+
+        .btn-minimize {
+            background: none;
+            border: none;
+            color: rgba(255, 255, 255, 0.6);
+            cursor: pointer;
+            font-size: 18px;
+            padding: 5px;
+        }
+
+        .btn-minimize:hover {
+            color: #fff;
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            font-size: 10px;
+            margin-bottom: 6px;
+            opacity: 0.6;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        select {
+            width: 100%;
+            padding: 8px 10px;
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border-radius: 4px;
+            font-size: 12px;
+            cursor: pointer;
+            outline: none;
+        }
+
+        option {
+            background: #1a1a1a;
+            color: #fff;
+        }
+
+        .lang-switch {
+            display: flex;
+            gap: 8px;
+            margin-top: 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding-top: 12px;
+        }
+
+        .lang-btn {
+            flex: 1;
+            font-size: 10px;
+            opacity: 0.4;
+            background: transparent;
+            border: 1px solid transparent;
+            color: #fff;
+            cursor: pointer;
+        }
+
+        .lang-btn.active {
+            opacity: 1;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="canvas-main"></canvas>
+
+    <div id="ui-panel">
+        <svg class="toggle-icon" viewBox="0 0 24 24">
+            <path
+                d="M3 13h18c.55 0 1-.45 1-1s-.45-1-1-1H3c-.55 0-1 .45-1 1s.45 1 1 1zm0-5h18c.55 0 1-.45 1-1s-.45-1-1-1H3c-.55 0-1 .45-1 1s.45 1 1 1zM3 17h18c.55 0 1-.45 1-1s-.45-1-1-1H3c-.55 0-1 .45-1 1s.45 1 1 1z" />
+        </svg>
+        <div class="ui-content">
+            <div class="ui-header">
+                <h1 id="lbl-title">Digital Nature</h1>
+                <button class="btn-minimize" id="btn-minimize">−</button>
+            </div>
+            <div class="control-group">
+                <label id="lbl-mode">Scene</label>
+                <select id="sel-mode">
+                    <option value="wave">Shoreline (海辺)</option>
+                    <option value="water">Quiet Pond (静寂)</option>
+                </select>
+            </div>
+            <div class="lang-switch">
+                <button class="lang-btn active" data-lang="ja">JA</button>
+                <button class="lang-btn" data-lang="en">EN</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Localization ---
+        const DICT = {
+            ja: { title: "Digital Nature", mode: "シーン", wave: "Shoreline (海辺)", water: "Quiet Pond (静寂)" },
+            en: { title: "Digital Nature", mode: "Scene", wave: "Shoreline", water: "Quiet Pond" }
+        };
+        const Config = { lang: 'ja', mode: 'wave', isMinimized: false };
+
+        // --- Simplex Noise ---
+        const SimplexNoise = (function () { const F3 = 1.0 / 3.0; const G3 = 1.0 / 6.0; function SimplexNoise(random) { if (!random) random = Math.random; this.p = new Uint8Array(256); this.perm = new Uint8Array(512); this.permMod12 = new Uint8Array(512); for (let i = 0; i < 256; i++) { this.p[i] = Math.floor(random() * 256) } for (let i = 0; i < 512; i++) { this.perm[i] = this.p[i & 255]; this.permMod12[i] = this.perm[i] % 12 } } SimplexNoise.prototype.noise3D = function (xin, yin, zin) { const permMod12 = this.permMod12; const perm = this.perm; let n0, n1, n2, n3; const s = (xin + yin + zin) * F3; const i = Math.floor(xin + s); const j = Math.floor(yin + s); const k = Math.floor(zin + s); const t = (i + j + k) * G3; const X0 = i - t; const Y0 = j - t; const Z0 = k - t; const x0 = xin - X0; const y0 = yin - Y0; const z0 = zin - Z0; let i1, j1, k1; let i2, j2, k2; if (x0 >= y0) { if (y0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 1; k2 = 0 } else if (x0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 0; k2 = 1 } else { i1 = 0; j1 = 0; k1 = 1; i2 = 1; j2 = 0; k2 = 1 } } else { if (y0 < z0) { i1 = 0; j1 = 0; k1 = 1; i2 = 0; j2 = 1; k2 = 1 } else if (x0 < z0) { i1 = 0; j1 = 1; k1 = 0; i2 = 0; j2 = 1; k2 = 1 } else { i1 = 0; j1 = 1; k1 = 0; i2 = 1; j2 = 1; k2 = 0 } } const x1 = x0 - i1 + G3; const y1 = y0 - j1 + G3; const z1 = z0 - k1 + G3; const x2 = x0 - i2 + 2.0 * G3; const y2 = y0 - j2 + 2.0 * G3; const z2 = z0 - k2 + 2.0 * G3; const x3 = x0 - 1.0 + 3.0 * G3; const y3 = y0 - 1.0 + 3.0 * G3; const z3 = z0 - 1.0 + 3.0 * G3; const ii = i & 255; const jj = j & 255; const kk = k & 255; const gi0 = permMod12[ii + perm[jj + perm[kk]]]; const gi1 = permMod12[ii + i1 + perm[jj + j1 + perm[kk + k1]]]; const gi2 = permMod12[ii + i2 + perm[jj + j2 + perm[kk + k2]]]; const gi3 = permMod12[ii + 1 + perm[jj + 1 + perm[kk + 1]]]; let t0 = 0.6 - x0 * x0 - y0 * y0 - z0 * z0; if (t0 < 0) n0 = 0.0; else { t0 *= t0; n0 = t0 * t0 * dot(grad3[gi0], x0, y0, z0) } let t1 = 0.6 - x1 * x1 - y1 * y1 - z1 * z1; if (t1 < 0) n1 = 0.0; else { t1 *= t1; n1 = t1 * t1 * dot(grad3[gi1], x1, y1, z1) } let t2 = 0.6 - x2 * x2 - y2 * y2 - z2 * z2; if (t2 < 0) n2 = 0.0; else { t2 *= t2; n2 = t2 * t2 * dot(grad3[gi2], x2, y2, z2) } let t3 = 0.6 - x3 * x3 - y3 * y3 - z3 * z3; if (t3 < 0) n3 = 0.0; else { t3 *= t3; n3 = t3 * t3 * dot(grad3[gi3], x3, y3, z3) } return 32.0 * (n0 + n1 + n2 + n3) }; const grad3 = [[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]]; function dot(g, x, y, z) { return g[0] * x + g[1] * y + g[2] * z } return SimplexNoise })();
+
+        let width, height, canvas, ctx;
+        const mouse = { x: -999, y: -999, active: false };
+        let particles = [];
+        let ripples = [];
+        const noise = new SimplexNoise();
+        let time = 0;
+
+        // --- Classes per Mode ---
+
+        // 1. SHORE (Wave)
+        class ShoreParticle {
+            constructor() { this.reset(); }
+            reset() {
+                this.x = Math.random() * width; this.y = Math.random() * height;
+                this.size = Math.random() * 2 + 0.5;
+                this.baseColor = Math.random() > 0.8 ? '255, 255, 255' : '100, 180, 255';
+                this.alpha = Math.random(); this.splashing = false; this.splashTime = 0; this.vx = 0; this.vy = 0;
+            }
+            update(t) {
+                if (this.splashing) {
+                    this.x += this.vx; this.y += this.vy; this.vx *= 0.85; this.vy *= 0.85;
+                    this.splashTime--; if (this.splashTime <= 0) this.reset(); return;
+                }
+                const diagonal = (this.x + this.y) * 0.005; const wavePhase = (t * 2) - diagonal;
+                const surge = Math.pow((Math.sin(wavePhase) + 1) / 2, 3);
+                this.drawX = this.x + surge * 20; this.drawY = this.y + surge * 20; this.drawAlpha = this.alpha * surge;
+                if (mouse.active) {
+                    const dx = this.drawX - mouse.x; const dy = this.drawY - mouse.y; const d = Math.sqrt(dx * dx + dy * dy);
+                    if (d < 60 && surge > 0.5) {
+                        this.splashing = true; this.splashTime = 40 + Math.random() * 20;
+                        const ang = Math.atan2(dy, dx); const speed = 2 + Math.random() * 4;
+                        this.vx = Math.cos(ang) * speed; this.vy = Math.sin(ang) * speed;
+                        this.baseColor = '255, 255, 255'; this.drawX = this.drawX; this.drawY = this.drawY;
+                    }
+                }
+            }
+            draw(ctx) {
+                if (this.splashing) {
+                    ctx.fillStyle = `rgba(${this.baseColor}, ${this.splashTime / 40})`;
+                    ctx.beginPath(); ctx.arc(this.x, this.y, this.size * 1.5, 0, Math.PI * 2); ctx.fill();
+                } else {
+                    if (this.drawAlpha < 0.01) return;
+                    ctx.fillStyle = `rgba(${this.baseColor}, ${this.drawAlpha})`;
+                    ctx.beginPath(); ctx.arc(this.drawX, this.drawY, this.size, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+        }
+
+        // 2. WATER/POND (Pond)
+        class Ripple {
+            constructor(x, y) { this.x = x; this.y = y; this.age = 0; this.maxAge = 300; this.active = true; }
+            update() { this.age += 1.5; if (this.age > this.maxAge) this.active = false; }
+            draw(ctx) {
+                const progress = this.age / this.maxAge; const alpha = Math.max(0, 1 - progress);
+                ctx.shadowBlur = 20; ctx.shadowColor = `rgba(0, 255, 255, ${alpha})`;
+                ctx.strokeStyle = `rgba(200, 255, 255, ${alpha})`; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.age * 2, 0, Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0;
+            }
+        }
+        class PondParticle {
+            constructor() { this.reset(); }
+            reset() {
+                this.x = Math.random() * width; this.y = Math.random() * height;
+                this.baseX = this.x; this.baseY = this.y;
+                // Bright cool colors
+                this.baseColorH = 180 + Math.random() * 60; this.baseColorS = 50 + Math.random() * 50; this.baseColorL = 50 + Math.random() * 30;
+                this.size = Math.random() * 2.5; this.twinkleOffset = Math.random() * 100;
+            }
+            update(t) {
+                const n = noise.noise3D(this.x * 0.01, this.y * 0.01, t * 0.1);
+                this.x = this.baseX + Math.cos(n) * 10; this.y = this.baseY + Math.sin(n) * 10;
+                this.currentAlpha = 0.3 + 0.7 * Math.pow((Math.sin(t * 2 + this.twinkleOffset) + 1) / 2, 8);
+                ripples.forEach(r => {
+                    const dx = this.x - r.x; const dy = this.y - r.y; const dist = Math.sqrt(dx * dx + dy * dy); const ringR = r.age * 2;
+                    if (Math.abs(dist - ringR) < 30) {
+                        const waveZ = Math.cos((dist - ringR) * 0.2) * 5 * (1 - r.age / r.maxAge);
+                        this.x += (dx / dist) * waveZ * 0.3; this.y += (dy / dist) * waveZ * 0.3; this.currentAlpha = 1.0;
+                    }
+                });
+            }
+            draw(ctx) {
+                ctx.fillStyle = `hsla(${this.baseColorH}, ${this.baseColorS}%, ${this.baseColorL}%, ${this.currentAlpha})`;
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill();
+            }
+        }
+
+        // --- Core ---
+
+        function spawnParticles() {
+            particles = []; ripples = [];
+            if (Config.mode === 'wave') for (let i = 0; i < 2500; i++) particles.push(new ShoreParticle());
+            else if (Config.mode === 'water') for (let i = 0; i < 900; i++) particles.push(new PondParticle());
+        }
+
+        function trigger(x, y) {
+            if (Config.mode === 'water') ripples.push(new Ripple(x, y));
+            // Trigger logic for wave is inside ShoreParticle update (mouse detection)
+        }
+
+        function animate() {
+            // General Clear
+            ctx.globalCompositeOperation = 'source-over';
+            if (Config.mode === 'wave') ctx.fillStyle = 'rgba(0, 10, 30, 0.4)';
+            else ctx.fillStyle = '#010103';
+            ctx.fillRect(0, 0, width, height);
+            ctx.globalCompositeOperation = 'lighter';
+
+            time += 0.005;
+
+            particles.forEach(p => { p.update(time); p.draw(ctx); });
+            if (Config.mode === 'water') {
+                ripples = ripples.filter(r => r.active);
+                ripples.forEach(r => { r.update(); r.draw(ctx); });
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        window.onload = function () {
+            canvas = document.getElementById('canvas-main');
+            ctx = canvas.getContext('2d');
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+
+            initUI();
+            spawnParticles(); // Init for default mode
+            animate();
+
+            // Inputs
+            const updateMouse = (x, y) => { mouse.x = x; mouse.y = y; mouse.active = true; };
+            const inputTrigger = (x, y) => {
+                updateMouse(x, y);
+                trigger(x, y);
+            };
+
+            window.addEventListener('resize', () => {
+                width = window.innerWidth; height = window.innerHeight;
+                canvas.width = width; canvas.height = height;
+                spawnParticles();
+            });
+
+            window.onmousedown = e => inputTrigger(e.clientX, e.clientY);
+            window.onmousemove = e => updateMouse(e.clientX, e.clientY);
+            window.onmouseup = () => mouse.active = false;
+            window.ontouchstart = e => { e.preventDefault(); inputTrigger(e.touches[0].clientX, e.touches[0].clientY); };
+            window.ontouchmove = e => { e.preventDefault(); updateMouse(e.touches[0].clientX, e.touches[0].clientY); };
+        };
+
+        // --- UI ---
+        function updateUIText() {
+            const d = DICT[Config.lang];
+            document.getElementById('lbl-title').textContent = d.title; document.getElementById('lbl-mode').textContent = d.mode;
+            const s = document.getElementById('sel-mode');
+            s.options[0].textContent = d.wave; s.options[1].textContent = d.water;
+        }
+        function initUI() {
+            const btn = document.getElementById('btn-minimize'); const pnl = document.getElementById('ui-panel');
+            btn.onclick = (e) => { e.stopPropagation(); Config.isMinimized = !Config.isMinimized; pnl.classList.toggle('minimized', Config.isMinimized); };
+            pnl.onclick = () => { if (Config.isMinimized) { Config.isMinimized = false; pnl.classList.remove('minimized'); } };
+            document.querySelectorAll('.lang-btn').forEach(b => b.onclick = (e) => {
+                e.stopPropagation(); document.querySelectorAll('.lang-btn').forEach(x => x.classList.remove('active')); e.target.classList.add('active'); Config.lang = e.target.dataset.lang; updateUIText();
+            });
+            document.getElementById('sel-mode').onchange = (e) => {
+                Config.mode = e.target.value;
+                spawnParticles();
+            };
+            updateUIText();
+        }
+    </script>
+</body>
+
+</html>
